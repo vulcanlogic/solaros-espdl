@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the ESP-DL resident library on a supplied S3 device.
+"""Exercise the ESP-DL resident library on a supplied compatible device.
 
 Upload mode refuses pre-existing espdl modules and an active FTP job, and removes
 only its own files. --installed repeats a staged probe without FTP or removal;

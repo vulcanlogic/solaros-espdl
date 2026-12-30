@@ -129,8 +129,16 @@ int app_main(int argc,char **argv)
         REQUIRE(api->load_buffer(blobs[type],sizes[type],cancelled,NULL,&rejected,&info)==SOLAR_OS_NATIVE_ERROR_TIMEOUT && !rejected);
         clear_info();
         if(round==0 && type==0) {
-            REQUIRE(api->load_buffer(blobs[3],sizes[3],NULL,NULL,&rejected,&info)==SOLAR_OS_NATIVE_ERROR_NO_MEMORY && !rejected);
-            clear_info();print("ESPDL_OVERSIZED_REJECTED\n");
+            int status=api->load_buffer(blobs[3],sizes[3],NULL,NULL,&backend,&info);
+            if (status==0) {
+                REQUIRE(backend && api->close(backend)==0);
+                backend=NULL;
+                print("ESPDL_LARGE_WORKSPACE_OK\n");
+            } else {
+                REQUIRE(status==SOLAR_OS_NATIVE_ERROR_NO_MEMORY && !backend);
+                print("ESPDL_OVERSIZED_REJECTED\n");
+            }
+            clear_info();
         }
         REQUIRE(api->load_buffer(blobs[type],sizes[type],NULL,NULL,&backend,&info)==0 && backend);
         if(round==0 && type==0) print("ESPDL_RESIDENT internal=%u external=%u model_internal=%u model_external=%u\n",

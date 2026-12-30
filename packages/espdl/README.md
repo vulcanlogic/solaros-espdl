@@ -1,9 +1,9 @@
 # ESP-DL inference library
 
-The `espdl` resident library supplies the ESP32-S3 inference engine for firmware
+The `espdl` resident library supplies the ESP32-S3, ESP32-P4 and ESP32-S31 inference engine for firmware
 that enables `service.inference` without `backend.inference-espdl`. It uses
 ESP-DL 3.3.13 with the configured SDK operator registry, including single, auto,
-and dual-core execution. It accepts validated, unencrypted, single-model
+and dual-core execution where the hardware supports it. It accepts validated, unencrypted, single-model
 EDL1/EDL2 buffers. File access, bundle validation, input adapters, model admission,
 and scripting APIs belong to the firmware frontend.
 
@@ -35,6 +35,8 @@ Use the project's ESP-IDF 6.1 toolchain with GCC 15.2.0 and PlatformIO installed
 
 ```sh
 python3 packages/espdl/build.py
+python3 packages/espdl/build.py --target esp32p4 --output build/esp32p4
+python3 packages/espdl/build.py --target esp32s31 --output build/esp32s31
 ```
 
 Outputs are `.pio/modules/espdl/espdl.library.elf`, arithmetic and vision probes,
@@ -45,21 +47,24 @@ archives. It creates the compile commands automatically and refreshes the SDK
 on later runs. It does not compile or flash a firmware image or edit the
 checked-in flavor files.
 
-`--environment` selects an ESP32-S3 PlatformIO environment; `--output` selects a
-folder. `SOLAROS_PIO` can select the PlatformIO executable. To reuse an already
+`--target` selects the processor and its default PlatformIO environment.
+`--environment` overrides that board environment and `--output` selects a folder. `SOLAROS_PIO` can select the PlatformIO executable. To reuse an already
 prepared SDK instead, pass `--sdk-build-dir /path/to/build/<environment>`; it must
 contain both archives and ESP-DL compile commands from a build with the backend
 enabled. The standard `full` flavor uses downloadable inference and does not
 supply these prerequisites by itself. CMake's `typed_elf` target wraps
 the same builder. CID's module deployment pipeline accepts this module's
 `module.toml`, validates imports and ELF structure, and signs the catalog.
-`SOLAROS_ESPDL_ENVIRONMENT` selects the SDK environment during deployment.
+CID selects the default SDK environment for each target.
+`SOLAROS_ESPDL_ENVIRONMENT` overrides the S3 SDK environment during deployment.
 
-The builder makes private archive copies, replaces only the worker dispatcher,
-binds C++ symbols within the library, and verifies the final stripped ELF's
-imports and mapped relocations. Its only imports are the library host and
-`memcpy`, `memmove`, `memset`, `memcmp`, and `strlen`. The firmware ownership
-patch must be present in the SDK archives; the builder rejects unpatched sources.
+The builder replaces the worker dispatcher, binds C++ symbols within the
+library, and verifies the final ELF imports and mapped relocations. On S3 it
+uses private SDK archive copies. For P4 and S31 it recompiles the SDK operators
+and schema as PIC and uses a private, memory-backed FbsModel reader because
+Espressif supplies that reader as a fixed-address archive. RISC-V providers
+link the shared SolarOS PIC C/C++ runtime. The firmware ownership patch must
+be present in the SDK sources.
 
 The private runtime manages constructors, finalizers, exception frames, tracked
 allocations, and exception TLS. Dual workers use versioned host synchronization
@@ -82,7 +87,7 @@ the owned model source when the model closes, including failed construction.
 ## Hardware checks
 
 The arithmetic probe checks scalar int8, float32, SIMD int8, all execution modes,
-cancellation, oversized workspace rejection, leases, copied-output lifetime,
+cancellation, large-workspace allocation or memory rejection, leases, copied-output lifetime,
 and 15 complete library/model cycles:
 
 ```sh
@@ -94,7 +99,17 @@ Upload mode requires FTP, refuses an existing `espdl` install, uses unsigned
 maintainer ELFs, and removes only its own uploads. `--installed --probe PATH`
 uses staged files and leaves them in place.
 
-For real-model parity, supply compatible vision models explicitly:
+For provider-only checks, stage a target-compatible model and invoke the vision
+probe directly. A successful check reports hashes for two input patterns across
+all three execution modes. Use the mounted storage path (for example,
+`/flash` on a flash-only device).
+
+```text
+load /sdcard/espdl-vision-check.app.elf --direct /sdcard/model.espdl
+```
+
+For real-model parity through the firmware inference service, supply compatible
+vision models explicitly:
 
 ```sh
 python3 tests/hil/inference_backends.py --telnet DEVICE_ADDRESS \

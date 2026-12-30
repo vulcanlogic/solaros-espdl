@@ -17,8 +17,8 @@ extern "C" const solar_os_inference_backend_api_v1_t *solar_os_inference_espdl_a
 static void initialize();
 extern "C" void solar_os_espdl_initialize(void) { initialize(); }
 static bool initialized;
-/* GCC 14.2's private object is 24 bytes on this target. The pinned prototype
- * supplies storage so frame registration cannot silently fail a malloc. */
+/* Reserve aligned storage for the pinned GCC runtime's frame registration
+ * object, so registration does not depend on a successful allocation. */
 alignas(16) static unsigned char frame_object[128];
 static void initialize()
 {
