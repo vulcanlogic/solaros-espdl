@@ -28,11 +28,19 @@ static bool ports_ok(const flatbuffers::Vector<flatbuffers::Offset<espdl::ValueI
         auto t = p->value_info_type()->value_as_tensor_type();
         if (!t || !t->shape() || !t->shape()->dim() ||
             t->shape()->dim()->size() > SOLAR_OS_INFERENCE_RANK_MAX) return false;
+        /* Intermediate INT8 activation maps may exceed the public tensor
+         * transfer limit (for example PP-OCRv6 detection on P4/S31). Bound
+         * these private tensors separately; the backend allocates workspace
+         * against the available PSRAM and still enforces the public limit. */
+        const bool byte_activation = t->elem_type() == espdl::TensorDataType_INT8 ||
+            t->elem_type() == espdl::TensorDataType_UINT8;
+        const size_t element_limit = optional_placeholders && byte_activation ?
+            16U * 1024U * 1024U : SOLAR_OS_INFERENCE_TENSOR_MAX;
         size_t count = 1;
         for (auto d : *t->shape()->dim()) {
             if (!d || !d->value() || d->value()->dim_type() != espdl::DimensionValueType_VALUE ||
                 d->value()->dim_value() <= 0 ||
-                (uint64_t)d->value()->dim_value() > SOLAR_OS_INFERENCE_TENSOR_MAX / count) return false;
+                (uint64_t)d->value()->dim_value() > element_limit / count) return false;
             count *= d->value()->dim_value();
         }
     }

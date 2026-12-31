@@ -10,7 +10,9 @@ License texts are included.
 The verifier checks the single-model EDL1/EDL2 envelope, FlatBuffer bounds, and
 bounded static tensor interfaces before the native ESP-DL loader receives it.
 It does not provide a sandbox or validate every operator's semantic attributes.
-Models must be exported for ESP32-S3 and the pinned ESP-DL operator set.
+Models must be exported for ESP32-S3, ESP32-P4 or ESP32-S31 and the pinned ESP-DL
+operator set. The public tensor transfer limit remains 4 MiB. Private 8-bit
+activation tensors may contain up to 16 MiB, subject to available workspace.
 
 [`scripts/patch_espdl.py`](../scripts/patch_espdl.py) applies version-checked, idempotent changes to the
 managed ESP-DL component: initialize the default model's context before

@@ -2,6 +2,7 @@
 #include "espdl_generated.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -13,8 +14,50 @@ static esp_err_t validate(const std::vector<uint8_t> &bytes)
     else assert(!offset && !payload && !layers);
     return error;
 }
+
+/* A structural fixture with distinct public ports and a large private map. */
+static std::vector<uint8_t> activation_model(int64_t public_elements, int64_t private_elements,
+    espdl::TensorDataType private_type = espdl::TensorDataType_INT8)
+{
+    flatbuffers::FlatBufferBuilder builder;
+    auto port = [&](const char *name, int64_t count, espdl::TensorDataType dtype) {
+        auto value = espdl::CreateDimensionValue(builder, espdl::DimensionValueType_VALUE, count);
+        std::vector<flatbuffers::Offset<espdl::Dimension>> dims{espdl::CreateDimension(builder, value)};
+        auto shape = espdl::CreateTensorShapeDirect(builder, &dims);
+        auto tensor = espdl::CreateTensorTypeAndShape(builder, dtype, shape);
+        auto type = espdl::CreateTypeInfo(builder, espdl::TypeInfoValue_tensor_type, tensor.Union());
+        return espdl::CreateValueInfoDirect(builder, name, type);
+    };
+    auto input = port("input", public_elements, espdl::TensorDataType_INT8);
+    auto activation = port("activation", private_elements, private_type);
+    auto output = port("output", 1, espdl::TensorDataType_INT8);
+    std::vector<flatbuffers::Offset<espdl::ValueInfo>> inputs{input}, outputs{output},
+        values{input, activation, output};
+    std::vector<flatbuffers::Offset<flatbuffers::String>> in_names{builder.CreateString("input")},
+        map_names{builder.CreateString("activation")}, out_names{builder.CreateString("output")};
+    std::vector<flatbuffers::Offset<espdl::Attribute>> attributes;
+    std::vector<flatbuffers::Offset<espdl::Node>> nodes{
+        espdl::CreateNodeDirect(builder, &in_names, &map_names, "resize", "Resize", nullptr, &attributes),
+        espdl::CreateNodeDirect(builder, &map_names, &out_names, "reduce", "ReduceMean", nullptr, &attributes)};
+    std::vector<flatbuffers::Offset<espdl::Tensor>> tensors;
+    auto graph = espdl::CreateGraphDirect(builder, &nodes, "activation-limit", &tensors, nullptr,
+        &inputs, &outputs, &values, nullptr, &tensors, &tensors);
+    espdl::ModelBuilder model(builder);
+    model.add_graph(graph);
+    espdl::FinishModelBuffer(builder, model.Finish());
+    std::vector<uint8_t> bytes(16 + builder.GetSize());
+    std::memcpy(bytes.data(), "EDL2", 4);
+    flatbuffers::WriteScalar<uint32_t>(bytes.data() + 8, builder.GetSize());
+    std::memcpy(bytes.data() + 16, builder.GetBufferPointer(), builder.GetSize());
+    return bytes;
+}
 int main()
 {
+    constexpr int64_t MiB = 1024 * 1024;
+    assert(validate(activation_model(1, 9 * MiB)) == ESP_OK);
+    assert(validate(activation_model(1, 16 * MiB + 1)) == ESP_ERR_INVALID_RESPONSE);
+    assert(validate(activation_model(4 * MiB + 1, 9 * MiB)) == ESP_ERR_INVALID_RESPONSE);
+    assert(validate(activation_model(1, 4 * MiB + 1, espdl::TensorDataType_INT16)) == ESP_ERR_INVALID_RESPONSE);
     for (const char *name : {"arithmetic_int8", "arithmetic_float32", "arithmetic_simd_int8", "arithmetic_optional", "arithmetic_oversized"}) {
         std::ifstream file(std::string("../fixtures/inference/") + name + ".espdl", std::ios::binary);
         assert(file);
